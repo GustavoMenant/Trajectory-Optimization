@@ -1,4 +1,4 @@
-// O problema é resolvido pelo método de Newton puro com a Hessiana aproximada por BFGS. 
+// O problema é resolvido pelo método quase-Newton SR1 com backtracking e condição de Armijo.
 // Aqui só ficam os dados do problema, a função objetivo e o gradiente.
 #include "Newton.hpp"
 
@@ -45,16 +45,18 @@ Vector2d point(const VectorXd& z, int k) {
 }
 
 // f(z) = soma dos quadrados dos passos + soma das penalidades dos obstáculos.
+// A suavidade começa em k = 0, no passo de A até p_1. No enunciado a soma começa
+// em k = 1, o que deixaria o ponto A fora da função objetivo.
 // O termo dos obstáculos em k = n é constante (B é fixo), então ficou de fora.
 double objective(const VectorXd& z) {
     double f = 0.0;
 
-    // Suavidade: |p_{k+1} - p_k|^2
+    // Suavidade |p_{k+1} - p_k|^2
     for (int k = 0; k < n; ++k) {
         f += (point(z, k + 1) - point(z, k)).squaredNorm();
     }
 
-    // Obstáculos: w * exp(-|p_k - c|^2 / (2 sigma^2))
+    // Penalidade dos obstáculos w * exp(-|p_k - c|^2 / (2 sigma^2))
     for (int k = 1; k <= num_free; ++k) {
         for (const Obstacle& obs : obstacles) {
             Vector2d d = point(z, k) - Vector2d(obs.x, obs.y);
@@ -67,7 +69,7 @@ double objective(const VectorXd& z) {
 // Soma ao gradiente a contribuição do termo de suavidade
 void add_smoothness_gradient(const VectorXd& z, VectorXd& grad) {
     for (int k = 1; k <= num_free; ++k) {
-        // Derivada em relação a p_k: 2 * (2 p_k - p_{k-1} - p_{k+1})
+        // A derivada em relação a p_k é 2 * (2 p_k - p_{k-1} - p_{k+1})
         Vector2d g = 2.0 * (2.0 * point(z, k) - point(z, k - 1) - point(z, k + 1));
         grad(ix(k)) += g.x();
         grad(iy(k)) += g.y();
@@ -107,7 +109,7 @@ void save_trajectory(const VectorXd& z, const std::string& filename) {
 }
 
 int main() {
-    // Chute inicial: reta de A até B (x_k = y_k = 0,1 * k)
+    // O chute inicial é a reta de A até B (x_k = y_k = 0,1 * k)
     VectorXd z0(2 * num_free);
     for (int k = 1; k <= num_free; ++k) {
         z0(ix(k)) = 0.1 * k;
@@ -116,11 +118,12 @@ int main() {
 
     std::cout << "f inicial: " << objective(z0) << "\n";
 
-    NewtonResult result = newton_bfgs(gradient, z0);
+    NewtonResult result = newton_sr1(objective, gradient, z0);
 
     std::cout << (result.converged ? "convergiu" : "NAO convergiu")
         << " em " << result.iterations << " iteracoes,"
-        << " norma final do gradiente = " << result.gradient_norm << "\n";
+        << " norma final do gradiente = " << result.gradient_norm << "\n"
+        << "reinicios de B: " << result.restarts << ", perturbacoes: " << result.perturbations << "\n";
     std::cout << "f final: " << objective(result.x) << "\n";
 
     save_trajectory(result.x, "trajetoria.txt");
